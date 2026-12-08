@@ -13,34 +13,52 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { categories, categoryName, edits, jewelleryImage, products, styles, type Product } from "./catalogue";
-import CatalogueRail from "./catalogue-rail";
+import FashionExplore from "./fashion-explore";
+import ToteBagsExplore from "./tote-bags-explore";
+import WoodenToysExplore from "./wooden-toys-explore";
+import Bestsellers from "./bestsellers";
+import { collectionUrl, departments, departmentUrl } from "./departments";
+import FeaturedBrands from "./featured-brands";
 import CampaignHero from "./campaign-hero";
+import HomeDecorExplore from "./home-decor-explore";
 import { Icon } from "./icons";
 
+const exploreSections: Record<string, string | undefined> = { jewellery: "#jewellery", "home-decor": "#home-decor", fashion: "#fashion", "wooden-toys": "#wooden-toys", "tote-bags": "#tote-bags" };
 const pageSize = 12;
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+const topJewelleryIds = ["green-set", "dome-hoops", "pearl-pendant", "green-signet", "gold-cuff", "rose-set"];
+const topJewellery = topJewelleryIds.flatMap((id) => products.find((product) => product.id === id) ?? []);
 const categoryOptions = [{ value: "all", label: "All categories" }, ...categories.map(({ id, name }) => ({ value: id, label: name }))];
 const styleTiles = [
-  { id: "stone", name: "Stone jewellery", image: "violet-set" },
-  { id: "hoops", name: "Hoop earrings", image: "dome-hoops" },
-  { id: "pendants", name: "Pendants", image: "pearl-pendant" },
-  { id: "cuffs", name: "Bangles & cuffs", image: "gold-cuff" },
-  { id: "chains", name: "Links & chains", image: "gold-link-necklace" },
+  { id: "hoops", name: "Hoops", image: "dome-hoops" },
+  { id: "pendants", name: "Pendants", image: "pearl-pendant", position: "50% 77%" },
   { id: "signets", name: "Signet rings", image: "green-signet" },
+  { id: "drops", name: "Drop earrings", image: "pearl-drops" },
+  { id: "chains", name: "Links & chains", image: "gold-link-necklace" },
+  { id: "cuffs", name: "Cuffs", image: "gold-cuff" },
   { id: "studs", name: "Stud earrings", image: "disc-studs" },
+  { id: "stone", name: "Stone jewellery", image: "aqua-set" },
   { id: "bands", name: "Bands", image: "ripple-ring" },
-] as const;
-const categoryTiles = [
-  ...categories.map(({ id, name, image }) => ({
-    name, image, back: products.find((item) => item.category === id && item.id !== image)?.id ?? image, filters: { category: id },
-  })),
-  ...styleTiles.map(({ id, name, image }) => ({
-    name, image, back: products.find((item) => item.styles.includes(id) && item.id !== image)?.id ?? image, filters: { style: id },
-  })),
 ];
-const searches = [
-  ["Pearl", "pearl-pendant"], ["Square set", "onyx-set"], ["Gold tone", "gold-cuff"], ["Hoops", "dome-hoops"],
-  ["Drop earrings", "pearl-drops"], ["Signet ring", "green-signet"], ["Cuff", "gold-cuff"], ["Chain", "gold-link-necklace"],
+const shopIdeas = [
+  {
+    title: "Set the table",
+    image: "/featured-brands/sophie-lou-jacobsen.webp",
+    copy: "Start with a pair of coloured glasses. Add a low candleholder and leave space between the pieces so shoppers can pick them up.",
+    departments: ["home-decor"],
+  },
+  {
+    title: "Make room for play",
+    image: "/featured-brands/tenderleaf.webp",
+    copy: "Arrange wooden play food as a little market stall. A few pieces outside their boxes let families see the scale and finish.",
+    departments: ["wooden-toys"],
+  },
+  {
+    title: "Put an outfit together",
+    image: "/departments/tote-bags.webp",
+    copy: "Pair a textured knit with a printed tote, then add a simple chain or a pair of hoops to finish the display.",
+    departments: ["fashion", "tote-bags", "jewellery"],
+  },
 ];
 const squareSets = products.filter((item) => item.category === "sets");
 const setColours: Record<string, string> = { "rose-set": "#dbc6c1", "onyx-set": "#28262a", "green-set": "#316952", "violet-set": "#8b729d", "carnelian-set": "#b14e45", "aqua-set": "#b9d5ce" };
@@ -53,16 +71,16 @@ const styleOptions = [
   { value: "all", label: "All styles" },
   ...styles.map((style) => ({ value: style.id, label: style.name })),
 ];
-const featuredIds = ["green-set", "dome-hoops", "pearl-pendant", "green-signet", "gold-cuff", "rose-set"];
-const featuredProducts = featuredIds.flatMap((id) => products.find((piece) => piece.id === id) ?? []);
 const defaultFilters = { category: "", style: "", query: "", sort: "featured", page: 1 };
 type Filters = typeof defaultFilters;
 
 function subscribeToUrl(callback: () => void) {
   window.addEventListener("popstate", callback);
+  window.addEventListener("hashchange", callback);
   window.addEventListener("cataloguechange", callback);
   return () => {
     window.removeEventListener("popstate", callback);
+    window.removeEventListener("hashchange", callback);
     window.removeEventListener("cataloguechange", callback);
   };
 }
@@ -196,24 +214,18 @@ type Panel = "shop" | "search";
 type DialogContent = { kind: "filters" } | { kind: "shortlist" } | { kind: "product"; product: Product };
 
 export default function Storefront() {
-  const search = useSyncExternalStore(subscribeToUrl, () => window.location.search, () => "");
+  const location = useSyncExternalStore(subscribeToUrl, () => window.location.search + window.location.hash, () => "");
+  const [search, anchor] = location.split("#");
+  const showCatalogue = anchor === "catalogue";
   const filters = readFilters(search);
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [menuCategory, setMenuCategory] = useState("");
+  const params = new URLSearchParams(search);
+  const activeDepartment = departments.find((department) => department.id === params.get("department")) ?? departments[0];
+  const [menuId, setMenuId] = useState(departments[0].id);
+  const menu = departments.find((department) => department.id === menuId) ?? departments[0];
   const hoverMenu = useRef(false);
-  const menuProducts = menuCategory ? products.filter((item) => item.category === menuCategory) : products;
-  const menuStyles = styles.filter((style) => menuProducts.some((item) => item.styles.includes(style.id)) && (menuCategory || !edits.some((edit) => edit.id === style.id)));
   const [query, setQuery] = useState("");
-  const featuredSection = useRef<HTMLElement>(null);
-  const [showFeaturedSearch, setShowFeaturedSearch] = useState(false);
-  useEffect(() => {
-    if (!featuredSection.current) return;
-    const observer = new IntersectionObserver(([entry]) => setShowFeaturedSearch(entry.isIntersecting), {
-      rootMargin: "-20% 0px -60% 0px",
-    });
-    observer.observe(featuredSection.current);
-    return () => observer.disconnect();
-  }, []);
+  const [showCategoryDirectory, setShowCategoryDirectory] = useState(false);
   const [activeDialog, setActiveDialog] = useState<DialogContent | null>(null);
   const [draft, setDraft] = useState<Filters>(defaultFilters);
   const shortlist = useShortlist();
@@ -264,10 +276,14 @@ export default function Storefront() {
     if (activeDialog && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [activeDialog]);
 
+  useEffect(() => {
+    if (showCatalogue) catalogueHeading.current?.scrollIntoView({ block: "start" });
+  }, [showCatalogue]);
+
   function togglePanel(next: Panel, event: MouseEvent<HTMLButtonElement>) {
     panelTrigger.current = event.currentTarget;
     hoverMenu.current = false;
-    setMenuCategory("");
+    setMenuId(activeDepartment.id);
     if (next === "search" && panel !== "search") setQuery(filters.query);
     if (next === "shop" && panel !== "shop" && event.detail === 0) {
       requestAnimationFrame(() => panelContent.current?.querySelector("a")?.focus());
@@ -278,7 +294,7 @@ export default function Storefront() {
   function showCategories(id: string, trigger: HTMLButtonElement, hover: boolean, keyboard = false) {
     hoverMenu.current = hover;
     panelTrigger.current = trigger;
-    setMenuCategory(id);
+    setMenuId(id);
     setPanel("shop");
     if (keyboard) requestAnimationFrame(() => panelContent.current?.querySelector("a")?.focus());
   }
@@ -300,9 +316,25 @@ export default function Storefront() {
     goToCatalogue(event.currentTarget.getAttribute("href") ?? browseUrl(), true);
   }
 
-  function closePanel() {
+  function goToCollection(url: string, scroll = true) {
+    if (url.endsWith("#catalogue")) {
+      goToCatalogue(url, true);
+      return;
+    }
+    window.history.pushState(null, "", url);
+    window.dispatchEvent(new Event("cataloguechange"));
     setPanel(null);
-    panelTrigger.current?.focus();
+    if (scroll) requestAnimationFrame(() => {
+      const section = document.getElementById("featured-brands");
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ block: "start" });
+    });
+  }
+
+  function onCollectionLink(event: MouseEvent<HTMLAnchorElement>, scroll = true) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    goToCollection(event.currentTarget.getAttribute("href") ?? departmentUrl(departments[0]), scroll);
   }
 
   function goHome() {
@@ -314,7 +346,7 @@ export default function Storefront() {
 
   return (
     <>
-      <a href="#catalogue" className="skip-link">Skip to catalogue</a>
+      <a href="#main" className="skip-link">Skip to content</a>
       <header ref={header} className="site-header relative z-30 bg-paper" onPointerLeave={(event) => {
         if (event.pointerType === "mouse" && hoverMenu.current) setPanel(null);
       }} onBlur={(event) => {
@@ -322,10 +354,10 @@ export default function Storefront() {
       }}>
         <div className="wrap masthead grid grid-cols-[1fr_auto_1fr] items-center">
           <div className="flex items-center gap-1">
-            <button type="button" className="mobile-menu icon-button lg:hidden" aria-label="Browse jewellery" aria-expanded={panel === "shop"} aria-controls={panel === "shop" ? "store-panel" : undefined} onClick={(event) => togglePanel("shop", event)}>
+            <button type="button" className="mobile-menu icon-button lg:hidden" aria-label="Browse departments" aria-expanded={panel === "shop"} aria-controls={panel === "shop" ? "store-panel" : undefined} onClick={(event) => togglePanel("shop", event)}>
               <Icon name={panel === "shop" ? "close" : "menu"} />
             </button>
-            <button type="button" className="icon-button gap-2.5 lg:w-auto lg:px-2.5" aria-label="Search jewellery" aria-expanded={panel === "search"} aria-controls={panel === "search" ? "store-panel" : undefined} onClick={(event) => togglePanel("search", event)}>
+            <button type="button" className="icon-button gap-2.5 lg:w-auto lg:px-2.5" aria-label="Search collections and jewellery" aria-expanded={panel === "search"} aria-controls={panel === "search" ? "store-panel" : undefined} onClick={(event) => togglePanel("search", event)}>
               <Icon name="search" />
               <span className="hidden text-sm lg:inline">Search</span>
             </button>
@@ -342,13 +374,13 @@ export default function Storefront() {
         </div>
         <nav aria-label="Main navigation" className="hidden lg:block">
           <div className="wrap flex items-center justify-center gap-x-8 xl:gap-x-11">
-            {[{ id: "", name: "All jewellery" }, ...categories].map((category) => (
+            {departments.map((category) => (
               <button key={category.id} type="button" className="nav-link"
-                aria-expanded={panel === "shop" && menuCategory === category.id}
+                aria-expanded={panel === "shop" && menuId === category.id}
                 aria-controls={panel === "shop" ? "store-panel" : undefined}
                 onPointerEnter={(event) => { if (event.pointerType === "mouse") showCategories(category.id, event.currentTarget, true); }}
                 onClick={(event) => {
-                  if (event.detail && !hoverMenu.current && panel === "shop" && menuCategory === category.id) setPanel(null);
+                  if (event.detail && !hoverMenu.current && panel === "shop" && menuId === category.id) setPanel(null);
                   else showCategories(category.id, event.currentTarget, event.detail > 0 && hoverMenu.current, event.detail === 0);
                 }}
                 onKeyDown={(event) => {
@@ -356,58 +388,52 @@ export default function Storefront() {
                     event.preventDefault();
                     showCategories(category.id, event.currentTarget, false, true);
                   }
-                }}>{category.name}{!category.id && <Icon name="down" className="size-3" />}</button>
+                }}>{category.name}</button>
             ))}
-            <a href="#edits" className="nav-link" onPointerEnter={() => setPanel(null)} onClick={() => setPanel(null)}>Popular categories</a>
           </div>
         </nav>
         {panel && (
           <div id="store-panel" ref={panelContent} className="header-panel">
             {panel === "shop" ? (
-              <nav className="wrap mega-grid grid gap-7 py-7 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.2fr_1fr_1.3fr] lg:gap-6 lg:py-9" aria-label="Explore jewellery">
-                <div>
-                  <h2 className="menu-heading">Shop jewellery</h2>
-                  <a href={browseUrl()} onClick={onCatalogueLink}>All jewellery</a>
-                  {categories.map((category) => <a key={category.id} href={browseUrl({ category: category.id })} onClick={onCatalogueLink}>{category.name}</a>)}
+              <nav className="wrap department-menu" aria-label={menu.name + " menu"}>
+                <div className="mobile-departments">{departments.map((item) =>
+                  <button key={item.id} type="button" aria-pressed={item.id === menu.id} onClick={() => setMenuId(item.id)}>{item.name}</button>
+                )}</div>
+                <div className="department-columns">
+                  {menu.makers.map((maker) => <div key={maker.name}>
+                    <h2 className="menu-heading">{maker.group}</h2>
+                    {maker.collections.map((name) => <a key={name} href={collectionUrl(menu, name)} onClick={onCollectionLink}>{name}</a>)}
+                  </div>)}
+                  <a className="department-feature" href={departmentUrl(menu)} onClick={onCollectionLink}>
+                    <span className="relative block overflow-hidden"><Image fill sizes="260px" src={menu.makers[0].photo} alt="" className="object-cover" /></span>
+                    Featured {menu.name.toLowerCase()} brands <Icon name="arrow" className="size-4" />
+                  </a>
                 </div>
-                <div>
-                  <h2 className="menu-heading">By style</h2>
-                  {menuStyles.map((style) => <a key={style.id} href={browseUrl({ category: menuCategory, style: style.id })} onClick={onCatalogueLink}>{style.name}</a>)}
-                </div>
-                <div>
-                  <h2 className="menu-heading">{menuCategory ? categories.find((item) => item.id === menuCategory)?.name : "Featured pieces"}</h2>
-                  {menuProducts.slice(0, 6).map((product) => (
-                    <a key={product.id} href={browseUrl({ query: product.name })} onClick={onCatalogueLink}>{product.name}</a>
-                  ))}
-                </div>
-                <div>
-                  <h2 className="menu-heading">Collections</h2>
-                  {edits.map((edit) => <a key={edit.id} href={browseUrl({ style: edit.id })} onClick={onCatalogueLink}>{edit.name}</a>)}
-                  <h2 className="menu-heading mt-5">Trade</h2>
-                  <a href="#trade" onClick={closePanel}>Buying for your shop</a>
-                  <a href="#trade-faq" onClick={closePanel}>Wholesale buying guide</a>
-                </div>
-                <a href={browseUrl({ style: "stone" })} onClick={onCatalogueLink} className="mega-feature group">
-                  <div className="relative aspect-[1.7] overflow-hidden bg-linen">
-                    <Image fill src="/film/stone-edit.webp" style={{ objectPosition: "75% center" }} alt="" sizes="(max-width: 639px) 90vw, 310px" className="object-cover" />
-                  </div>
-                  <span className="mt-3 flex items-center justify-between font-display text-xl">Explore the Stone Edit <Icon name="arrow" /></span>
-                </a>
+                <a className="department-all" href={menu.id === "jewellery" ? browseUrl() : departmentUrl(menu, "all")} onClick={onCollectionLink}>Shop all {menu.name.toLowerCase()} <Icon name="arrow" className="size-4" /></a>
               </nav>
             ) : (
               <div className="wrap max-w-3xl py-6 sm:py-9">
                 <form role="search" className="search-form flex items-center gap-3" onSubmit={(event) => {
                   event.preventDefault();
+                  const term = query.trim().toLowerCase();
+                  for (const department of departments) {
+                    if (department.name.toLowerCase() === term) return goToCollection(departmentUrl(department, "all"));
+                    for (const maker of department.makers) {
+                      const collection = maker.collections.find((name) => name.toLowerCase() === term);
+                      if (collection) return goToCollection(collectionUrl(department, collection));
+                      if (maker.name.toLowerCase() === term) return goToCollection(departmentUrl(department, maker.collections[0]));
+                    }
+                  }
                   goToCatalogue(browseUrl({ query: query.trim() }), true);
                 }}>
                   <Icon name="search" className="ml-3 size-5 shrink-0" />
-                  <label className="sr-only" htmlFor="catalogue-search">Search jewellery</label>
-                  <input type="search" id="catalogue-search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Search pieces, styles or colours…" className="min-w-0 flex-1 bg-transparent py-3 outline-none" />
+                  <label className="sr-only" htmlFor="catalogue-search">Search collections and jewellery</label>
+                  <input type="search" id="catalogue-search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Search collections, brands or jewellery…" className="min-w-0 flex-1 bg-transparent py-3 outline-none" />
                   <button type="submit" className="button-primary">Search</button>
                 </form>
                 <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
                   <span className="text-muted">Browse</span>
-                  {categories.map((category) => <a key={category.id} className="text-link min-h-9 content-center" href={browseUrl({ category: category.id })} onClick={onCatalogueLink}>{category.name}</a>)}
+                  {departments.map((item) => <a key={item.id} className="text-link min-h-9 content-center" href={departmentUrl(item)} onClick={onCollectionLink}>{item.name}</a>)}
                 </div>
               </div>
             )}
@@ -417,146 +443,217 @@ export default function Storefront() {
       {panel && <div aria-hidden="true" className="panel-scrim" />}
       <main id="main">
         <CampaignHero>
-          <a href={browseUrl()} onClick={onCatalogueLink}>Shop wholesale jewellery <Icon name="arrow" className="size-4" /></a>
+          <a href="#featured-brands">Explore the collections <Icon name="arrow" className="size-4" /></a>
         </CampaignHero>
+        <FeaturedBrands department={activeDepartment} collection={params.get("collection") ?? ""} onBrowse={onCollectionLink} />
 
-        <CatalogueRail id="category" title="Find the perfect pieces: earrings, bracelets, rings, and more" layout="category-directory">
-          {categoryTiles.map((tile) => <a key={tile.name} href={browseUrl(tile.filters)} onClick={onCatalogueLink}>
-            <span className="stacked-photos">
-              <Image src={jewelleryImage(tile.back)} alt="" width={48} height={48} />
-              <Image src={jewelleryImage(tile.image)} alt="" width={64} height={64} />
-            </span>
-            {tile.name}
-          </a>)}
-        </CatalogueRail>
+        <section className="retailer-intro" aria-labelledby="retailer-intro-title">
+          <div className="grid items-center gap-4 sm:grid-cols-2 sm:gap-8">
+            <div>
+              <h2 id="retailer-intro-title">We’re Quill &amp; Quay.</h2>
+              <p className="mt-1">Wholesale for independent shops.</p>
+            </div>
+            <p className="max-w-prose text-base leading-relaxed">Find pieces for your shelves, from sculptural candles and wooden toys to the jewellery beside the till.</p>
+          </div>
+          <figure className="relative isolate mt-5 overflow-hidden sm:mt-6">
+            <Image fill src="/brand/fluted-glassware.webp" sizes="(max-width: 639px) 100vw, 92vw" alt="A fluted glass wrapped in red tissue against a deep blue background." className="object-cover object-[50%_35%]" />
+            <figcaption className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/75 to-transparent px-4 pt-8 pb-4 text-sm leading-5 sm:px-6">
+              Glassware for the table
+            </figcaption>
+          </figure>
+        </section>
 
-        <section ref={featuredSection} className="wrap market-section" aria-labelledby="featured-title">
-          <h2 id="featured-title" className="market-heading">Top products</h2>
-          <div className="top-products">
-            {featuredProducts.map((product) => (
-              <ProductCard key={product.id} product={product} saved={shortlist.ids.includes(product.id)} onSave={() => shortlist.toggle(product.id)} onOpen={(item) => setActiveDialog({ kind: "product", product: item })} />
+        <Bestsellers currency={currency} onBrowse={onCollectionLink} />
+
+        <section id="explore-categories" className="department-gallery" aria-labelledby="explore-categories-title">
+          <header className="explore-heading">
+            <h2 id="explore-categories-title" className="market-heading">The shop directory</h2>
+            <button type="button" className="explore-button" aria-expanded={showCategoryDirectory} aria-controls="all-category-directory" onClick={() => setShowCategoryDirectory(!showCategoryDirectory)}>
+              {showCategoryDirectory ? "Show less" : "View all"} <Icon name="down" className={showCategoryDirectory ? "size-4 rotate-180" : "size-4"} />
+            </button>
+          </header>
+          <div id="all-category-directory" hidden={!showCategoryDirectory}>
+            <div className="all-category-directory">
+              {departments.map((department) => (
+                <div key={department.id}>
+                  <h3>{department.name}</h3>
+                  <ul>
+                    {department.makers.flatMap((maker) => maker.collections).map((name) => (
+                      <li key={name}><a href={collectionUrl(department, name)} onClick={onCollectionLink}>{name}</a></li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+          <ul className="department-tiles">
+            {departments.map((department) => (
+              <li key={department.id} className={department.id === "home-decor" ? "department-lead" : undefined}>
+                <a href={exploreSections[department.id] ?? departmentUrl(department, "all")} onClick={exploreSections[department.id] ? undefined : onCollectionLink}>
+                  <Image fill src={department.coverImage} alt="" sizes={department.id === "home-decor" ? "(max-width: 767px) 94vw, 40vw" : "(max-width: 767px) 46vw, 28vw"} className="object-cover" />
+                  <span className="department-tile-label">{department.name}<Icon name="arrow" className="size-5 shrink-0" /></span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="jewellery" className="jewellery-explore" aria-labelledby="jewellery-title">
+          <header id="category" className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
+            <h2 id="jewellery-title" className="market-heading">At the jewellery counter</h2>
+            <a href={browseUrl()} onClick={onCatalogueLink} className="explore-button" aria-label="View all jewellery">View all <Icon name="arrow" className="size-4" /></a>
+          </header>
+          <nav aria-label="Jewellery categories" className="jewellery-index">
+            {categories.map((category) => <a key={category.id} href={browseUrl({ category: category.id })} onClick={onCatalogueLink}>{category.name}</a>)}
+          </nav>
+          <div id="edits" className="jewellery-lookbook">
+            <a className="jewellery-cover" href={browseUrl({ category: "sets" })} onClick={onCatalogueLink}>
+              <Image fill src={jewelleryImage("violet-set")} alt="" sizes="(max-width: 767px) 100vw, 35vw" className="object-cover object-center" />
+              <span>Matching sets <Icon name="arrow" className="size-5" /></span>
+            </a>
+            <ul className="jewellery-styles">
+              {styleTiles.map((style) => <li key={style.id}>
+                <a href={browseUrl({ style: style.id })} onClick={onCatalogueLink}>
+                  <span className="jewellery-study"><Image fill src={jewelleryImage(style.image)} alt="" sizes="(max-width: 767px) 31vw, 21vw" className="object-cover" style={{ objectPosition: style.position }} /></span>
+                  <span>{style.name}</span>
+                </a>
+              </li>)}
+            </ul>
+          </div>
+          <section className="jewellery-picks" aria-labelledby="top-jewellery">
+            <h3 id="top-jewellery">Top jewellery products</h3>
+            <ul className="jewellery-pick-list">
+              {topJewellery.map((product) => <li key={product.id}>
+                <button type="button" onClick={() => setActiveDialog({ kind: "product", product })}>
+                  <Image src={jewelleryImage(product.id)} alt="" width={88} height={88} className="jewellery-pick-photo" style={{ objectPosition: product.position }} />
+                  <span className="min-w-0">
+                    <span className="block font-medium">{product.name}</span>
+                    <ProductPrice product={product} />
+                  </span>
+                </button>
+              </li>)}
+            </ul>
+          </section>
+        </section>
+
+        {showCatalogue && (
+          <section id="catalogue" className="wrap market-section pb-12 sm:pb-16" aria-labelledby="catalogue-title">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h2 id="catalogue-title" ref={catalogueHeading} tabIndex={-1} className="market-heading catalogue-title">Jewellery catalogue</h2>
+                <p id="results-count" className={hasFilters ? "mt-2 text-sm text-muted" : "sr-only"} role="status" aria-atomic="true">
+                  {matching.length ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + visible.length} of ${matching.length} pieces` : "0 pieces"}
+                  {filters.query && <> for “{filters.query}”</>}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                {hasFilters && <a href={browseUrl()} onClick={onCatalogueLink} className="text-link text-sm">Clear filters</a>}
+                <a href="#jewellery" className="explore-button">Back to jewellery</a>
+              </div>
+            </div>
+            <div className="market-controls">
+              <button type="button" className="market-filter" onClick={() => {
+                setDraft(filters);
+                setActiveDialog({ kind: "filters" });
+              }}><Icon name="filter" className="size-4" />All filters</button>
+              {edits.map((edit) => <a key={edit.id} className="market-filter" aria-current={filters.style === edit.id ? "true" : undefined}
+                href={catalogueUrl({ ...filters, style: filters.style === edit.id ? "" : edit.id, page: 1 })} onClick={onCatalogueLink}>
+                {{ stone: "Stone jewellery", gold: "Gold tone", pearl: "Pearls" }[edit.id]}
+              </a>)}
+
+            </div>
+
+            {visible.length > 0 ? (
+              <div aria-label="Catalogue results" className="listing-grid">
+                {visible.map((product) => <ProductCard key={product.id} product={product} saved={shortlist.ids.includes(product.id)} onSave={() => shortlist.toggle(product.id)} onOpen={(item) => setActiveDialog({ kind: "product", product: item })} />)}
+              </div>
+            ) : (
+              <div className="empty-results px-5 py-14 text-center sm:py-20">
+                <h3 className="font-display text-3xl">No pieces match your search</h3>
+                <p className="mx-auto mt-2.5 max-w-[39ch] text-sm text-muted">Try a product type or colour, or clear the filters to see the full catalogue.</p>
+                <a href={browseUrl()} onClick={onCatalogueLink} className="button-primary mt-5 inline-flex">Clear filters</a>
+              </div>
+            )}
+
+            {totalPages > 1 && (
+              <nav aria-label="Catalogue pages" className="pagination mt-9 flex items-center justify-center gap-2 border-t border-line pt-6 sm:mt-11">
+                {page > 1 ? <a className="page-link" aria-label="Previous page" href={catalogueUrl({ ...filters, page: page - 1 })} onClick={onCatalogueLink}><Icon name="left" className="size-4" /></a> : <button type="button" disabled className="page-link" aria-label="Previous page"><Icon name="left" className="size-4" /></button>}
+                {Array.from({ length: totalPages }, (_, index) => index + 1).map((number) => (
+                  <a key={number} className="page-link" aria-label={`Page ${number}`} aria-current={number === page ? "page" : undefined} href={catalogueUrl({ ...filters, page: number })} onClick={onCatalogueLink}>{number}</a>
+                ))}
+                {page < totalPages ? <a className="page-link" aria-label="Next page" href={catalogueUrl({ ...filters, page: page + 1 })} onClick={onCatalogueLink}><Icon name="right" className="size-4" /></a> : <button type="button" disabled className="page-link" aria-label="Next page"><Icon name="right" className="size-4" /></button>}
+              </nav>
+            )}
+          </section>
+        )}
+
+        <section className="shop-ideas" aria-labelledby="featured-title">
+          <h2 id="featured-title" className="market-heading">Ideas for your shop</h2>
+          <div className="mt-5 grid gap-x-6 gap-y-8 md:grid-cols-3">
+            {shopIdeas.map((idea) => (
+              <article key={idea.title}>
+                <div className="relative aspect-[2/1] overflow-hidden rounded-sm">
+                  <Image fill src={idea.image} alt="" sizes="(max-width: 767px) 94vw, 32vw" className="object-cover" />
+                </div>
+                <h3 className="mt-4">{idea.title}</h3>
+                <p className="mt-2 max-w-prose text-sm leading-relaxed">{idea.copy}</p>
+                <div className="mt-2 flex flex-wrap gap-x-5">
+                  {departments.filter(({ id }) => idea.departments.includes(id)).map((department) => (
+                    <a key={department.id} className="inline-flex min-h-10 items-center gap-2 text-sm" href={exploreSections[department.id] ?? departmentUrl(department, "all")} onClick={exploreSections[department.id] ? undefined : onCollectionLink}>
+                      {department.name}<Icon name="arrow" className="size-3.5" />
+                    </a>
+                  ))}
+                </div>
+              </article>
             ))}
           </div>
         </section>
 
-        <CatalogueRail id="edits" title="Popular categories for jewellery" layout="popular-categories">
-          {styleTiles.map((tile) => <a key={tile.id} href={browseUrl({ style: tile.id })} onClick={onCatalogueLink}>
-            <span className="popular-photo relative block overflow-hidden"><Image fill src={jewelleryImage(tile.image)} alt="" sizes="(max-width: 639px) 65vw, 28vw" className="object-cover" /></span>
-            <span>{tile.name}</span>
-          </a>)}
-        </CatalogueRail>
-
-        <section className="wrap market-section" aria-labelledby="styles-title">
-          <h2 id="styles-title" className="market-heading">Discover popular searches in jewellery</h2>
-          <div className="search-directory">
-            {searches.map(([term, image]) => (
-              <a key={term} href={browseUrl({ query: term })} onClick={onCatalogueLink}><Image src={jewelleryImage(image)} alt="" width={64} height={64} />{term}</a>
-            ))}
-          </div>
-        </section>
+        <HomeDecorExplore currency={currency} onBrowse={onCollectionLink} />
 
         <section id="trade" className="wrap wholesale-banner" aria-labelledby="trade-title">
           <div className="wholesale-message">
-            <h2 id="trade-title" className="section-title">Discover wholesale jewellery for your shop</h2>
-            <p>Browse the collection and save pieces for your next wholesale order.</p>
-            <button type="button" className="market-button" onClick={() => setActiveDialog({ kind: "shortlist" })}>Open your shortlist</button>
+            <h2 id="trade-title" className="section-title">Plan your next wholesale order</h2>
+            <p>Find home decor, wooden toys, tote bags, fashion and jewellery for your shop.</p>
+            <a className="market-button inline-flex" href="#explore-categories">Browse all categories</a>
           </div>
           <div className="relative overflow-hidden"><Image fill src="/film/retailer-at-counter.webp" alt="A retailer helping a customer at the shop counter" sizes="(max-width: 639px) 100vw, 45vw" className="object-cover" /></div>
         </section>
 
-        <section id="catalogue" className="wrap market-section pb-12 sm:pb-16" aria-labelledby="catalogue-title">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 id="catalogue-title" ref={catalogueHeading} tabIndex={-1} className="market-heading catalogue-title">Browse our curated selection of wholesale jewellery</h2>
-              <p id="results-count" className={hasFilters ? "mt-2 text-sm text-muted" : "sr-only"} role="status" aria-atomic="true">
-                {matching.length ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + visible.length} of ${matching.length} pieces` : "0 pieces"}
-                {filters.query && <> for “{filters.query}”</>}
-              </p>
-            </div>
-            {hasFilters && <a href={browseUrl()} onClick={onCatalogueLink} className="text-link text-sm">Clear filters</a>}
-          </div>
-          <div className="market-controls">
-            <button type="button" className="market-filter" onClick={() => {
-              setDraft(filters);
-              setActiveDialog({ kind: "filters" });
-            }}><Icon name="filter" className="size-4" />All filters</button>
-            {edits.map((edit) => <a key={edit.id} className="market-filter" aria-current={filters.style === edit.id ? "true" : undefined}
-              href={catalogueUrl({ ...filters, style: filters.style === edit.id ? "" : edit.id, page: 1 })} onClick={onCatalogueLink}>
-              {{ stone: "Stone jewellery", gold: "Gold tone", pearl: "Pearls" }[edit.id]}
-            </a>)}
+        <FashionExplore onBrowse={onCollectionLink} />
+        <WoodenToysExplore onBrowse={onCollectionLink} />
+        <ToteBagsExplore onBrowse={onCollectionLink} />
 
-          </div>
-
-          {visible.length > 0 ? (
-            <div aria-label="Catalogue results" className="listing-grid">
-              {visible.map((product) => <ProductCard key={product.id} product={product} saved={shortlist.ids.includes(product.id)} onSave={() => shortlist.toggle(product.id)} onOpen={(item) => setActiveDialog({ kind: "product", product: item })} />)}
-            </div>
-          ) : (
-            <div className="empty-results px-5 py-14 text-center sm:py-20">
-              <h3 className="font-display text-3xl">No pieces match your search</h3>
-              <p className="mx-auto mt-2.5 max-w-[39ch] text-sm text-muted">Try a product type or colour, or clear the filters to see the full catalogue.</p>
-              <a href={browseUrl()} onClick={onCatalogueLink} className="button-primary mt-5 inline-flex">Clear filters</a>
-            </div>
-          )}
-
-          {totalPages > 1 && (
-            <nav aria-label="Catalogue pages" className="pagination mt-9 flex items-center justify-center gap-2 border-t border-line pt-6 sm:mt-11">
-              {page > 1 ? <a className="page-link" aria-label="Previous page" href={catalogueUrl({ ...filters, page: page - 1 })} onClick={onCatalogueLink}><Icon name="left" className="size-4" /></a> : <button type="button" disabled className="page-link" aria-label="Previous page"><Icon name="left" className="size-4" /></button>}
-              {Array.from({ length: totalPages }, (_, index) => index + 1).map((number) => (
-                <a key={number} className="page-link" aria-label={`Page ${number}`} aria-current={number === page ? "page" : undefined} href={catalogueUrl({ ...filters, page: number })} onClick={onCatalogueLink}>{number}</a>
-              ))}
-              {page < totalPages ? <a className="page-link" aria-label="Next page" href={catalogueUrl({ ...filters, page: page + 1 })} onClick={onCatalogueLink}><Icon name="right" className="size-4" /></a> : <button type="button" disabled className="page-link" aria-label="Next page"><Icon name="right" className="size-4" /></button>}
-            </nav>
-          )}
-        </section>
-
-        <CatalogueRail id="collection-guide" title="Shop the jewellery collections" layout="collection-guide">
-          {products.filter((piece) => piece.category === "sets" || piece.category === "necklaces").map((piece) =>
-            <button type="button" key={piece.id} className="guide-item" onClick={() => setActiveDialog({ kind: "product", product: piece })}>
-              <Image src={jewelleryImage(piece.id)} alt="" width={132} height={132} />
-              <span><b>{piece.name}</b><span>{piece.description}</span><small>{piece.tone}</small></span>
-            </button>)}
-        </CatalogueRail>
-        <section className="wrap market-section related-links">
-          <h2 className="market-heading">More in jewellery</h2>
-          <div>{categoryTiles.map((tile) => <a key={tile.name} className="market-filter" href={browseUrl(tile.filters)} onClick={onCatalogueLink}>{tile.name}</a>)}</div>
-          <h2 className="market-heading">Explore jewellery by collection</h2>
-          <div>{edits.map((edit) => <a key={edit.id} className="market-filter" href={browseUrl({ style: edit.id })} onClick={onCatalogueLink}>{edit.name}</a>)}</div>
-        </section>
         <section className="wrap wholesale-banner buying-guide" id="trade-faq">
           <div className="wholesale-message">
-            <h2 className="section-title">Buying wholesale jewellery</h2>
-            <p>Prices are shown per piece, pair or set. The minimum order is 50 of the unit listed on each design.</p>
+            <h2 className="section-title">A guide to wholesale ordering</h2>
+            <p>Each product lists its wholesale price and selling unit. Order at least 50 units of the design you choose.</p>
             <p className="pricing-note">Prices in this preview are illustrative and shown in Indian rupees.</p>
           </div>
-          <div className="relative overflow-hidden"><Image fill src={jewelleryImage("rose-set")} alt="Coordinated rose necklace and earrings" sizes="48vw" className="object-cover" /></div>
+          <div className="grid grid-cols-3 gap-1 overflow-hidden" aria-hidden="true">
+            {["home-decor", "wooden-toys", "fashion"].map((department) => (
+              <div key={department} className="relative">
+                <Image fill src={`/departments/${department}.webp`} alt="" sizes="(max-width: 639px) 32vw, 16vw" className="object-cover" />
+              </div>
+            ))}
+          </div>
         </section>
 
         <section className="buying-cta">
-          <h2>Ready to start buying<br />wholesale jewellery?</h2>
-          <ul>{["View wholesale prices", "Explore matching jewellery sets", "Save pieces for your shop"].map((benefit) => <li key={benefit}><Icon name="check" className="size-4" />{benefit}</li>)}</ul>
-          <a href={browseUrl()} onClick={onCatalogueLink}>Shop jewellery</a>
+          <h2>What will you stock next?</h2>
+          <p className="my-5 max-w-prose text-sm">See the bestsellers across all five departments.</p>
+          <a href="#bestsellers">Browse bestsellers</a>
         </section>
       </main>
 
       <footer className="market-footer">
-        <div className="footer-pitch"><h2>Wholesale jewellery<br />for your store,<br />all in one place</h2>
-          <div><a href={browseUrl()} onClick={onCatalogueLink}>Browse jewellery</a><button type="button" onClick={() => setActiveDialog({ kind: "shortlist" })}>Your shortlist</button></div>
+        <div className="footer-pitch"><h2>Quill &amp; Quay Wholesale</h2>
+          <div><a href="#featured-brands">Browse brands</a><button type="button" onClick={() => setActiveDialog({ kind: "shortlist" })}>Your shortlist</button></div>
         </div>
-        <nav aria-label="Footer categories"><h3>Categories</h3>{categories.map((item) => <a key={item.id} href={browseUrl({ category: item.id })} onClick={onCatalogueLink}>{item.name}</a>)}</nav>
-        <nav aria-label="Footer information"><h3>Explore</h3><a href="#featured-title">Top products</a><a href="#edits">Popular categories</a><a href="#trade">For retailers</a><a href="#trade-faq">Wholesale buying guide</a></nav>
+        <nav aria-label="Footer categories"><h3>Departments</h3>{departments.map((item) => <a key={item.id} href={exploreSections[item.id] ?? departmentUrl(item, "all")}>{item.name}</a>)}</nav>
+        <nav aria-label="Footer information"><h3>For retailers</h3><a href="#featured-title">Ideas for your shop</a><a href="#explore-categories">Shop directory</a><a href="#trade-faq">Wholesale buying guide</a></nav>
         <p>© 2026 Quill &amp; Quay</p>
       </footer>
-
-      {showFeaturedSearch && !panel && !activeDialog && <form className="featured-search" role="search" aria-label="Find wholesale jewellery" onSubmit={(event) => {
-        event.preventDefault();
-        const term = new FormData(event.currentTarget).get("term");
-        goToCatalogue(browseUrl({ query: typeof term === "string" ? term.trim() : "" }), true);
-      }}>
-        <label htmlFor="featured-search-term">Find wholesale jewellery for your shop</label>
-        <input id="featured-search-term" type="search" name="term" maxLength={100} placeholder="Search jewellery" />
-        <button type="submit">Search</button>
-      </form>}
 
       <dialog ref={dialog} aria-labelledby="dialog-title" className="store-dialog" onClose={() => setActiveDialog(null)} onClick={(event) => {
         if (event.target === event.currentTarget) dialog.current?.close();

@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@theme static {
+  --color-paper: #fcfbf8;
+  --color-linen: #f2efea;
+  --color-ink: #252421;
+  --color-muted: #64615c;
+  --color-copper: #804b36;
+  --color-line: #dedcd6;
+  --font-sans: "Graphik", "DM Sans", system-ui, sans-serif;
+  --font-display: "Nantes", "Newsreader", Georgia, serif;
+}

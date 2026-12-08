@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
+import "./tailwind.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Quill & Quay | Wholesale Jewellery",
-  description: "Explore Quill & Quay’s wholesale jewellery catalogue for independent shops and resellers. Browse earrings, necklaces, rings, bracelets and coordinated sets.",
+  title: "Quill & Quay | Wholesale Collections",
+  description: "Explore wholesale home decor, wooden toys, tote bags, fashion and jewellery for independent shops and resellers.",
   openGraph: {
-    title: "Quill & Quay | Wholesale Jewellery",
-    description: "A curated jewellery catalogue for independent shops and resellers.",
+    title: "Quill & Quay | Wholesale Collections",
+    description: "Discover featured brands in home decor, wooden toys, tote bags, fashion and jewellery.",
     type: "website",
   },
 };
